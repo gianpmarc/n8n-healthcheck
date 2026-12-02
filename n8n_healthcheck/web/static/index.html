@@ -59,9 +59,15 @@
 
       <ul class="assurances">
         <li><strong>It only reads.</strong> Nothing is changed on your instance, your database or your cluster.</li>
-        <li><strong>It runs here and contacts only what you point it at.</strong> The check runs on the machine where n8n-healthcheck was started. It contacts the n8n URL, the database, Redis, and the cluster of the kubectl context you choose. A redirect the n8n URL answers with is followed, and those requests use the proxy settings of this machine if it has any; the API key, when you give one, goes to that URL only, never to another host or through a proxy. What the tool does not control: <code>psql</code> and <code>kubectl</code> connect and sign in as their own configuration says (a credential helper may contact your provider's sign-in service), and names are looked up by this machine's resolver. The report and the file are sent nowhere.</li>
+        <li><strong>It runs here and contacts only what you point it at.</strong> It contacts the n8n URL, the database, Redis, and the cluster of the kubectl context you choose. The report and the file are sent nowhere.</li>
         <li><strong>You end with one file, which you review and send yourself.</strong> You can leave out any entry of it except the n8n version, which is always part of the file.</li>
       </ul>
+      <details class="fold">
+        <summary><span class="chevron" aria-hidden="true"></span><span class="fold__name">How it connects, in detail</span></summary>
+        <div class="fold__body">
+          <p class="block__note">The check runs on the machine where n8n-healthcheck was started. A redirect the n8n URL answers with is followed, and those requests use the proxy settings of this machine if it has any; the API key, when you give one, goes to that URL only, never to another host or through a proxy. What the tool does not control: <code>psql</code> and <code>kubectl</code> connect and sign in as their own configuration says (a credential helper may contact your provider's sign-in service), and names are looked up by this machine's resolver.</p>
+        </div>
+      </details>
 
       <h3 class="step__sub">What the file never contains</h3>
       <p class="block__note">No secret, host name, URL, IP address, file path, e-mail address, or Deployment, namespace or registry name. A setting's value is written only when it is a boolean, a number or a fixed word; otherwise the file only says it is set.</p>
@@ -301,6 +307,10 @@
             <p class="status__note" id="status-note" hidden></p>
           </div>
         </div>
+        <div class="step-nav">
+          <button type="button" class="btn" id="back-4-top">Back</button>
+          <button type="button" class="btn btn--primary" id="next-4-top" hidden>Continue</button>
+        </div>
 
         <section aria-labelledby="usage-title" class="block" id="usage-block" hidden>
           <h3 id="usage-title">Usage</h3>
@@ -365,10 +375,15 @@
       <section aria-labelledby="coverage-title" class="block" id="coverage-block" hidden>
         <h3 id="coverage-title">How much this run decided</h3>
         <p class="block__note"><strong class="lead-in" id="coverage-decided"></strong> <span id="coverage-rest"></span></p>
-        <ul class="messages" id="coverage-list" hidden></ul>
-        <p class="block__note" id="coverage-note" hidden>A check that can be decided with more than one source is counted under each of them, so these numbers do not add up.</p>
         <p class="block__note" id="coverage-withheld" role="status" hidden></p>
-        <p class="block__note" id="coverage-action" hidden><button type="button" class="btn btn--small" id="coverage-back">Back to step 3 to add a source</button></p>
+        <details class="fold" id="coverage-fold" hidden>
+          <summary><span class="chevron" aria-hidden="true"></span><span class="fold__head"><h4 class="fold__name">What the others need</h4> <span class="fold__count" id="coverage-count"></span></span></summary>
+          <div class="fold__body">
+            <ul class="messages" id="coverage-list" hidden></ul>
+            <p class="block__note" id="coverage-note" hidden>A check that can be decided with more than one source is counted under each of them, so these numbers do not add up.</p>
+            <p class="block__note" id="coverage-action" hidden><button type="button" class="btn btn--small" id="coverage-back">Back to step 3 to add a source</button></p>
+          </div>
+        </details>
       </section>
 
       <section aria-labelledby="share-title" class="block" id="share-block">
@@ -396,14 +411,22 @@
             </div>
           </div>
 
-          <section class="ppart" id="questions-block" aria-labelledby="questions-title" hidden>
-            <h4 id="questions-title">A few questions</h4>
-            <p class="block__note"><strong class="lead-in">Some things no probe can read.</strong> Every question is optional: leave any of them on “No answer”. An answer is written to the file as “declared”, so the reader can tell it from what the tool measured. What the tool measured is listed below, with your answers.</p>
-            <p class="block__note" id="questions-empty" hidden>Nothing to ask: the tool measured every one of these itself.</p>
-            <div id="questions-list"></div>
-          </section>
-
           <p class="block__note share-note"><strong>Every row is its own entry.</strong> Withholding a fact does not withhold a setting or a finding that says something similar: check the facts, the settings and the check outcome each on their own. A withheld entry stays in the file marked “withheld”, without its value.</p>
+
+          <div class="step-nav">
+            <button type="button" class="btn" id="back-5-top">Back</button>
+            <button type="submit" class="btn btn--primary" id="next-5-top">Continue</button>
+          </div>
+
+          <!-- The long parts: sections that open when needed, closed on arrival. The four after this one are made by app.js. -->
+          <details class="fold" id="questions-block" hidden>
+            <summary><span class="chevron" aria-hidden="true"></span><span class="fold__head"><h4 class="fold__name" id="questions-title">A few questions</h4> <span class="fold__count" id="questions-count"></span></span></summary>
+            <div class="fold__body">
+              <p class="block__note"><strong class="lead-in">Some things no probe can read.</strong> Every question is optional: leave any of them on “No answer”. An answer is written to the file as “declared”, so the reader can tell it from what the tool measured. What the tool measured is listed below, with your answers.</p>
+              <p class="block__note" id="questions-empty" hidden>Nothing to ask: the tool measured every one of these itself.</p>
+              <div id="questions-list"></div>
+            </div>
+          </details>
 
           <div id="share-body"></div>
 

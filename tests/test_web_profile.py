@@ -462,7 +462,8 @@ class PageSourceTest(unittest.TestCase):
         self.assertIn('report.profile.facts.some((fact) => fact.id === question.id && fact.provenance === "unknown")', body)
         for other_control in ('"select"', '"option"', '"text"', "textarea"):
             self.assertNotIn(other_control, body)
-        self.assertIn('id="questions-block" aria-labelledby="questions-title" hidden>', INDEX_HTML)
+        # Since 0.7.1 the questions are a section that opens and closes, named by its summary; still not shown until a run lists some.
+        self.assertIn('<details class="fold" id="questions-block" hidden>', INDEX_HTML)
         self.assertLess(INDEX_HTML.index('id="questions-list"'), INDEX_HTML.index('id="share-body"'))
 
     # --- text of a file or of the server is only ever text --------------------------
@@ -480,7 +481,8 @@ class PageSourceTest(unittest.TestCase):
         self.assertIn("node.append(...children.filter((child) => child != null));", js_function("el"))
         # ... and the tag is never text from outside: a literal, or the one choice between two literals.
         tags = set(re.findall(r"\bel\(([^,)]+)", APP_JS))
-        self.assertEqual({tag for tag in tags if not re.fullmatch(r'"[a-z0-9]+"', tag)}, {"tag", 'edit ? "h4" : "h3"'})
+        # (Until 0.7.1 the heading of a part was a choice between two literals; now every tag is one literal.)
+        self.assertEqual({tag for tag in tags if not re.fullmatch(r'"[a-z0-9]+"', tag)}, {"tag"})
         # No attribute that runs or loads something gets a value at all.
         for attribute in ("href:", "src:", "action:", "formaction:", "style:", "onclick", "onerror", "onload"):
             self.assertNotIn(attribute, CORE + js_function("profileSections") + js_function("openProfile"), attribute)
@@ -906,6 +908,15 @@ def test_response():
     return json.dumps(cli.json_safe(web.run_check({"debug_info_text": READ})), allow_nan=False)
 
 
+def full_response():
+    """A run whose profile has settings and the 24 checks at once: the profile of run_response() with the check outcome of test_response()."""
+    answer = json.loads(run_response())
+    checks = json.loads(test_response())
+    answer["profile"]["check"], answer["coverage"] = checks["profile"]["check"], checks["coverage"]
+    profile.validate(answer["profile"])
+    return json.dumps(answer)
+
+
 def run_page(scenario, raw=True, **data):
     """Load app.js in tests/page_harness.js and run `scenario`, an async JavaScript function of (page, input)."""
     data = dict(data)
@@ -1119,7 +1130,14 @@ class PageBehaviourTest(unittest.TestCase):
           page.go(5);
           const lines = page.walk(page.$("coverage-list")).filter((node) => node.tagName === "li").map((node) => node.textContent);
           const seen = { view: page.view(), block: page.visible("coverage-block"), decided: page.$("coverage-decided").textContent, rest: page.$("coverage-rest").textContent,
-                         list: page.visible("coverage-list"), lines, note: page.visible("coverage-note"), action: page.visible("coverage-action") };
+                         list: page.visible("coverage-list"), lines, note: page.visible("coverage-note"), action: page.visible("coverage-action"),
+                         restShown: page.visible("coverage-rest"),
+                         fold: [page.visible("coverage-fold"), page.sections()["coverage-fold"].open, page.sections()["coverage-fold"].count] };
+          // Opened by the operator, it is closed again on the next arrival at the step, like the other sections.
+          page.$("coverage-fold").open = true;
+          page.go(4);
+          page.go(5);
+          seen.again = page.sections()["coverage-fold"].open;
           page.$("coverage-back").click();
           return { ...seen, back: page.view() };
         }"""
@@ -1132,19 +1150,32 @@ class PageBehaviourTest(unittest.TestCase):
         expected.append(f"{plural(coverage['failed']['redis'])} need{'s' if coverage['failed']['redis'] == 1 else ''} Redis, which was asked for and could not be read.")
         expected.append(f"{plural(coverage['unstated'])} could not be decided: a source that was read does not state the setting, or holds a value that could not be read.")
         self.assertEqual(coverage["waiting"]["redis"], 0)
-        self.assertEqual(got, {"view": "step-5", "block": True, "decided": f"This run decided {coverage['decided']} of 24 checks.", "rest": "What the others need:",
-                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3"})  # fmt: skip
+        # Since 0.7.1 (the owner's decision of 2026-12-02) the sentence stays on screen and the list is in a section,
+        # closed on arrival, whose summary says how many checks it is about. "What the others need" is its name.
+        self.assertEqual(got, {"view": "step-5", "block": True, "decided": f"This run decided {coverage['decided']} of 24 checks.", "rest": "",
+                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3", "restShown": False,
+                               "fold": [True, False, f"{24 - coverage['decided']} checks not decided"], "again": False})  # fmt: skip
+        block = between_ids("coverage-block", "share-block")
+        order = ['id="coverage-decided"', 'id="coverage-rest"', 'id="coverage-withheld"', '<details class="fold" id="coverage-fold" hidden>',
+                 '<h4 class="fold__name">What the others need</h4> <span class="fold__count" id="coverage-count"></span>',
+                 'id="coverage-list"', 'id="coverage-note"', 'id="coverage-back"', "</details>"]  # fmt: skip
+        places = [block.index(piece) for piece in order]
+        self.assertEqual(places, sorted(places))
         # The labels are the ones the profile's own review uses for a source.
         self.assertEqual(js_constant("NEED_LABELS"), profile.NEED_LABELS)
         # Every check decided: no list, and no way back is offered because none is needed.
         everything = {**coverage, "decided": 24, "waiting": dict.fromkeys(coverage["waiting"], 0), "failed": dict.fromkeys(coverage["failed"], 0), "unstated": 0}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": everything}, allow_nan=False))
         self.assertEqual((got["decided"], got["rest"], got["list"], got["note"], got["action"]), ("This run decided all 24 checks.", "No source would add a check.", False, False, False))
+        self.assertEqual((got["fold"][0], got["restShown"]), (False, True))  # no empty section, and the sentence in its place
         # The other reasons a rule can give, each in its own line.
         odd = {**everything, "decided": 21, "disagree": 2, "errors": 1}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": odd}, allow_nan=False))
         self.assertEqual(got["lines"], ["2 checks: two sources of this run disagree on what the check reads.", "1 check failed to run, which is a bug in n8n-healthcheck."])
         self.assertEqual((got["note"], got["action"]), (False, False))
+        self.assertEqual(got["fold"], [True, False, "3 checks not decided"])
+        one = {**everything, "decided": 23, "errors": 1}
+        self.assertEqual(run_page(scenario, response=json.dumps({**sent, "coverage": one}, allow_nan=False))["fold"][2], "1 check not decided")
         # An answer without the numbers (an older server): the block is not shown, the review works.
         got = run_page(scenario, response=json.dumps({key: value for key, value in sent.items() if key != "coverage"}, allow_nan=False))
         self.assertEqual((got["view"], got["block"]), ("step-5", False))
@@ -1274,6 +1305,52 @@ class PageBehaviourTest(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual(got["during"], {"stepper": ["step-4"] * 5, "back": "step-4", "history": "step-4", "off": [True] * 4})
         self.assertEqual((got["runs"], got["after"], got["next"], got["label"]), (1, [False] * 6, "step-5", "Run again"))
+
+    def test_step_four_can_be_left_from_under_the_summary_card_by_the_rule_of_the_bottom_pair(self):
+        # 0.7.1: "Back" and "Continue" a second time, above the long report. Both pairs are in the same state, always.
+        got = run_page(
+            """async (page, input) => {
+              const pair = () => ({ shown: page.visible("view-report"), back: page.$("back-4-top").disabled, next: page.visible("next-4-top"), off: page.$("next-4-top").disabled,
+                                    same: page.visible("next-4-top") === page.visible("next-4") && page.$("next-4-top").disabled === page.$("next-4").disabled
+                                          && page.$("back-4-top").disabled === page.$("back-4").disabled });
+              const seen = {};
+              await page.passDebug();
+              await page.continueSources();
+              seen.before = pair();  // no report yet: the card and the pair under it are not on screen
+              await page.submit();
+              seen.during = pair();
+              await page.finishRun(input.response);
+              seen.fresh = pair();
+              seen.next = (page.$("next-4-top").click(), page.view());
+              page.go(4);
+              seen.back = (page.$("back-4-top").click(), page.view());
+              page.type("f-url", "https://n8n.example.test");  // the report is now the one of an earlier run
+              page.go(4);
+              seen.stale = { ...pair(), notice: page.visible("report-stale"), next: page.visible("next-4-top"), pressed: (page.$("next-4-top").click(), page.view()) };
+              await page.submit();
+              seen.duringSecond = pair();  // the earlier report is on screen while the next run is under way
+              await page.finishRun(input.noProfile);
+              seen.noProfile = pair();
+              return seen;
+            }""",
+            response=run_response(), noProfile=run_response(debug=False),
+        )  # fmt: skip
+        self.assertEqual(got["before"], {"shown": False, "back": False, "next": False, "off": False, "same": True})
+        self.assertEqual(got["during"], {"shown": False, "back": True, "next": False, "off": True, "same": True})
+        self.assertEqual(got["fresh"], {"shown": True, "back": False, "next": True, "off": False, "same": True})
+        self.assertEqual((got["next"], got["back"]), ("step-5", "step-3"))
+        self.assertEqual(got["stale"], {"shown": True, "back": False, "next": False, "off": False, "same": True, "notice": True, "pressed": "step-4"})
+        self.assertEqual(got["duringSecond"], {"shown": True, "back": True, "next": False, "off": True, "same": True})
+        self.assertEqual(got["noProfile"], {"shown": True, "back": False, "next": False, "off": False, "same": True})
+        # Under the summary card and above the rest of the report; the report itself is as it was.
+        report = between_ids("view-report", "step-5")
+        self.assertRegex(
+            report,
+            r'(?s)<div id="status" class="status">.*?</div>\s*</div>\s*'
+            r'<div class="step-nav">\s*<button type="button" class="btn" id="back-4-top">Back</button>\s*'
+            r'<button type="button" class="btn btn--primary" id="next-4-top" hidden>Continue</button>\s*</div>\s*'
+            r'<section aria-labelledby="usage-title"',
+        )
 
     def test_an_opened_profile_is_outside_the_steps_and_closing_it_returns_to_them(self):
         got = run_page(
@@ -1742,10 +1819,10 @@ class PageBehaviourTest(unittest.TestCase):
             else page.choose(groups[id][answer]);
           }
           return { block: page.visible("questions-block"), empty: page.visible("questions-empty"), asked: Object.keys(groups).length,
-                   summary: page.$("share-summary").textContent, saved: await page.download() };
+                   count: page.$("questions-count").textContent, summary: page.$("share-summary").textContent, saved: await page.download() };
         }"""
         got = run_page(scenario, raw=PATHS[0], response=response, answers=EVERY_ANSWER)
-        self.assertEqual((got["block"], got["empty"], got["asked"]), (True, False, 15))
+        self.assertEqual((got["block"], got["empty"], got["asked"], got["count"]), (True, False, 15, "15 of 15 answered"))
         self.assertIn("Answered: 15 of 15 questions.", got["summary"])
         self.assert_saved(got["saved"], profile.apply_answers(sent, EVERY_ANSWER)[0], PATHS[0])
         # Every one of them measured (no probe can, today): nothing is asked, and a line says so.
@@ -1754,7 +1831,7 @@ class PageBehaviourTest(unittest.TestCase):
             if fact["id"] in questions.OPERATOR_BY_ID:
                 fact.update(value="x", provenance="measured", source="env", detail="")
         got = run_page(scenario, raw=PATHS[0], response=json.dumps({**json.loads(response), "profile": measured}), answers=EVERY_ANSWER)
-        self.assertEqual((got["block"], got["empty"], got["asked"]), (True, True, 0))
+        self.assertEqual((got["block"], got["empty"], got["asked"], got["count"]), (True, True, 0, "Nothing to ask"))
         self.assertTrue(got["summary"].startswith("Withheld: "))
         self.assert_saved(got["saved"], measured, PATHS[0])
         # A server that sends no questions (an older one behind a newer page): the section is not shown, the rest works.
@@ -1835,6 +1912,169 @@ class PageBehaviourTest(unittest.TestCase):
         ):
             with self.subTest(button=name):
                 self.assert_saved(got[name], profile.apply_withholding(sent, ids), PATHS[0])
+
+    # --- 0.7.1: the long parts of step 5 are sections that open and close -----------
+
+    def test_the_sections_of_step_five_are_closed_on_arrival_and_their_summaries_count_what_is_true(self):
+        response = full_response()
+        sent = json.loads(response)["profile"]
+        facts, settings, checks = len(sent["facts"]), len(sent["settings"]), len(sent["check"]["checks"])
+        read = sum(state == "collected" for state in sent["sources"].values())
+        asked = sum(fact["provenance"] == "unknown" and fact["id"] in questions.OPERATOR_BY_ID for fact in sent["facts"])
+        self.assertGreater(min(facts, settings, checks, read, asked), 1)
+        self.assertLess(read, len(sent["sources"]))
+        rule = sent["check"]["checks"][0]["rule_id"]
+        got = run_page(
+            """async (page, input) => {
+              const seen = {};
+              await page.run(input.response);
+              seen.view = page.go(5);
+              seen.arrival = page.sections();
+              // The operator opens two sections (the browser's own doing), then uses what is inside one.
+              page.$("fold-facts").open = true;
+              page.$("fold-check").open = true;
+              page.toggle(page.boxes()["executions.mode"]);
+              seen.oneFact = page.sections();
+              // What happens in one section is counted in the summary of another that is closed.
+              page.button("Withhold all settings").click();
+              seen.allSettings = page.sections();
+              page.button("Withhold no settings").click();
+              page.toggle(page.boxes()["setting:instance:EXECUTIONS_MODE"]);
+              page.choose(page.questions()["hosting.model"]["hybrid"]);
+              page.toggle(page.questions()["observability.tools"]["grafana"]);
+              page.toggle(page.boxes()["check:" + input.rule]);
+              seen.several = page.sections();
+              page.toggle(page.boxes()["check"]);
+              seen.whole = page.sections()["fold-check"];
+              page.toggle(page.boxes()["check"]);
+              page.choose(page.questions()["hosting.model"][""]);  // back to "No answer"
+              seen.back = page.sections();
+              // Leaving the step and arriving again closes what was opened, all six of them; the counts are still the operator's.
+              for (const id of Object.keys(page.sections())) page.$(id).open = true;
+              seen.allOpen = page.sections();
+              page.go(4);
+              page.go(5);
+              seen.again = page.sections();
+              seen.saved = JSON.parse(await page.download());
+              return seen;
+            }""",
+            raw=PATHS[0], response=response, rule=rule,
+        )  # fmt: skip
+        ids = ["questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]
+        state = lambda sections: [(sections[i]["open"], sections[i]["count"]) for i in ids]  # noqa: E731
+        self.assertEqual(got["view"], "step-5")
+        # The sixth, "What the others need", is the first on the page; nothing done in this test changes its count.
+        self.assertEqual(list(got["arrival"]), ["coverage-fold", *ids])
+        undecided = 24 - json.loads(response)["coverage"]["decided"]
+        self.assertGreater(undecided, 1)
+        for moment in ("arrival", "oneFact", "allSettings", "several", "back", "again"):
+            self.assertEqual(got[moment]["coverage-fold"], {"open": False, "count": f"{undecided} checks not decided"}, moment)
+        self.assertEqual([section["open"] for section in got["allOpen"].values()], [True] * 6)
+        self.assertEqual([section["open"] for section in got["again"].values()], [False] * 6)
+        self.assertEqual([got["arrival"][i].get("name") for i in ids[1:]], ["Always in the file", "Facts", "Settings", "Check outcome"])
+        sources = f"{read} of {len(sent['sources'])} sources read"
+        self.assertEqual(
+            state(got["arrival"]),
+            [(False, f"0 of {asked} answered"), (False, sources), (False, f"{facts} written, 0 withheld"),
+             (False, f"{settings} written, 0 withheld"), (False, f"{checks} checks, 0 withheld")],
+        )  # fmt: skip
+        # A section the operator opened stays open while its rows are rebuilt, and no other opens.
+        self.assertEqual(
+            state(got["oneFact"]),
+            [(False, f"0 of {asked} answered"), (False, sources), (True, f"{facts - 1} written, 1 withheld"),
+             (False, f"{settings} written, 0 withheld"), (True, f"{checks} checks, 0 withheld")],
+        )  # fmt: skip
+        self.assertEqual(state(got["allSettings"])[3], (False, f"0 written, {settings} withheld"))
+        self.assertEqual(
+            state(got["several"]),
+            [(False, f"2 of {asked} answered"), (False, sources), (True, f"{facts - 1} written, 1 withheld"),
+             (False, f"{settings - 1} written, 1 withheld"), (True, f"{checks} checks, 1 withheld")],
+        )  # fmt: skip
+        self.assertEqual((got["whole"]["open"], got["whole"]["count"]), (True, "The whole outcome is withheld"))
+        self.assertEqual(state(got["back"])[0], (False, f"1 of {asked} answered"))
+        self.assertEqual(state(got["back"])[4], (True, f"{checks} checks, 1 withheld"))
+        self.assertEqual([open_ for open_, _ in state(got["again"])], [False] * 5)
+        self.assertEqual([count for _, count in state(got["again"])], [count for _, count in state(got["back"])])
+        # The summaries counted what the file holds.
+        saved = got["saved"]
+        self.assertEqual(sum(fact["provenance"] == "withheld" for fact in saved["facts"]), 1)
+        self.assertEqual(sum(setting["state"] == "withheld" for setting in saved["settings"]), 1)
+        self.assertEqual(sum(check["outcome"] == "withheld" for check in saved["check"]["checks"]), 1)
+        self.assertEqual(sum(fact["provenance"] == "declared" for fact in saved["facts"]), 1)
+        self.assertEqual(sum(state == "collected" for state in saved["sources"].values()), read)
+
+    def test_a_section_that_holds_an_entry_new_in_the_run_and_not_withheld_is_open_on_arrival(self):
+        # The notice "New in this run and not withheld" names entries the operator has to look at:
+        # a closed section must not hide them.
+        env_only = run_response(dataclasses.replace(PLAIN, kubernetes=None))
+        with_kubernetes = run_response()
+        scenario = """async (page, input) => {
+          const open = () => Object.entries(page.sections()).filter(([, section]) => section.open).map(([id]) => id);
+          await page.run(input.first);
+          for (const name of input.press) page.button(name).click();
+          const seen = { first: (page.go(5), open()) };
+          page.go(4);
+          page.$("back-4").click();
+          await page.continueSources();
+          await page.run(input.second);
+          seen.notice = page.visible("share-new") && page.$("share-new-text").textContent;
+          seen.second = (page.go(5), open());
+          // The operator can close it again, and withholding the entry does not close or open anything.
+          page.$("fold-settings").open = false;
+          page.toggle(page.boxes()["executions.mode"]);
+          seen.closed = open();
+          return seen;
+        }"""
+        got = run_page(scenario, first=env_only, second=with_kubernetes, press=[])
+        self.assertEqual(got["notice"], "2 entries: setting:main:EXECUTIONS_MODE, setting:main:N8N_HOST.")
+        self.assertEqual((got["first"], got["second"], got["closed"]), ([], ["fold-settings"], []))
+        # Every new entry is withheld by the operator's earlier "Withhold all": nothing is named, nothing opens.
+        got = run_page(scenario, first=env_only, second=with_kubernetes, press=["Withhold all settings"])
+        self.assertEqual((got["notice"], got["first"], got["second"]), (False, [], []))
+        # New facts and new checks open their own sections (a profile of another shape than a real run gives,
+        # since facts and checks have the same ids in every run).
+        fewer = json.loads(full_response())
+        fewer["profile"]["facts"] = [fact for fact in fewer["profile"]["facts"] if fact["id"] != "executions.mode"]
+        fewer["profile"]["check"]["checks"] = fewer["profile"]["check"]["checks"][1:]
+        got = run_page(scenario, first=json.dumps(fewer), second=full_response(), press=[])
+        self.assertEqual(got["second"], ["fold-facts", "fold-check"])
+
+    def test_step_five_keeps_outside_the_sections_what_the_operator_must_see_and_has_its_buttons_twice(self):
+        step = between_ids("step-5", "step-6")
+        order = [
+            'id="step-5-title"', 'id="coverage-block"', 'id="share-block"', 'id="share-kept"', 'id="share-new"', 'id="f-reason"', 'id="f-reference"', 'id="e-reference"',
+            '<p class="block__note share-note"><strong>Every row is its own entry.</strong>', 'id="back-5-top"', 'id="next-5-top"',
+            '<details class="fold" id="questions-block" hidden>', 'id="share-body"', 'id="share-status"', 'id="back-5"', 'id="next-5"', 'id="share-summary"',
+        ]  # fmt: skip
+        places = [step.index(piece) for piece in order]
+        self.assertEqual(places, sorted(places))
+        # Nothing of the list above is inside a section: of the two static ones, the first is inside "How much this run
+        # decided" and ends before "What goes in the file"; the second starts after the list and ends before the rendered ones.
+        self.assertEqual(re.findall(r"<details[^>]*>", step), ['<details class="fold" id="coverage-fold" hidden>', '<details class="fold" id="questions-block" hidden>'])
+        self.assertLess(step.index("</details>"), step.index('id="share-block"'))
+        self.assertLess(step.rindex("</details>"), step.index('id="share-body"'))
+        self.assertIn('<summary><span class="chevron" aria-hidden="true"></span><span class="fold__head"><h4 class="fold__name" id="questions-title">A few questions</h4> <span class="fold__count" id="questions-count"></span></span></summary>', step)
+        # Both "Continue" submit the one form, so both pass the check of the reference; both "Back" go to step 4.
+        self.assertIn('<button type="submit" class="btn btn--primary" id="next-5-top">Continue</button>', step)
+        self.assertIn('<button type="submit" class="btn btn--primary" id="next-5">Continue</button>', step)
+        self.assertLess(step.index('<form id="share-form"'), step.index('id="next-5-top"'))
+        self.assertIn('["back-5", 4], ["back-5-top", 4]', APP_JS)
+        got = run_page(
+            """async (page, input) => {
+              await page.run(input.response);
+              page.go(5);
+              const back = (page.$("back-5-top").click(), page.view());
+              await page.submit();
+              return { back, during: ["back-5", "next-5", "back-5-top", "next-5-top"].map((id) => page.$(id).disabled) };
+            }""",
+            response=run_response(),
+        )
+        self.assertEqual(got, {"back": "step-4", "during": [True] * 4})
+        # The rendered sections are <details> too, made closed; whether one is open is read from the page and kept nowhere else.
+        sections = js_function("profileSections")
+        self.assertIn('el("details", { class: "fold", id: `fold-${id}` },', sections)
+        self.assertEqual(APP_JS.count(".open = "), 2)  # on arrival at the step, and when the rows are rebuilt
+        self.assertIn("if (n === 5 && arriving) closeSections();", js_function("showStep"))
 
     def test_a_reference_that_cannot_be_stored_stops_the_download(self):
         got = run_page(
