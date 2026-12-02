@@ -1275,6 +1275,52 @@ class PageBehaviourTest(unittest.TestCase):
         self.assertEqual(got["during"], {"stepper": ["step-4"] * 5, "back": "step-4", "history": "step-4", "off": [True] * 4})
         self.assertEqual((got["runs"], got["after"], got["next"], got["label"]), (1, [False] * 6, "step-5", "Run again"))
 
+    def test_step_four_can_be_left_from_under_the_summary_card_by_the_rule_of_the_bottom_pair(self):
+        # 0.7.1: "Back" and "Continue" a second time, above the long report. Both pairs are in the same state, always.
+        got = run_page(
+            """async (page, input) => {
+              const pair = () => ({ shown: page.visible("view-report"), back: page.$("back-4-top").disabled, next: page.visible("next-4-top"), off: page.$("next-4-top").disabled,
+                                    same: page.visible("next-4-top") === page.visible("next-4") && page.$("next-4-top").disabled === page.$("next-4").disabled
+                                          && page.$("back-4-top").disabled === page.$("back-4").disabled });
+              const seen = {};
+              await page.passDebug();
+              await page.continueSources();
+              seen.before = pair();  // no report yet: the card and the pair under it are not on screen
+              await page.submit();
+              seen.during = pair();
+              await page.finishRun(input.response);
+              seen.fresh = pair();
+              seen.next = (page.$("next-4-top").click(), page.view());
+              page.go(4);
+              seen.back = (page.$("back-4-top").click(), page.view());
+              page.type("f-url", "https://n8n.example.test");  // the report is now the one of an earlier run
+              page.go(4);
+              seen.stale = { ...pair(), notice: page.visible("report-stale"), next: page.visible("next-4-top"), pressed: (page.$("next-4-top").click(), page.view()) };
+              await page.submit();
+              seen.duringSecond = pair();  // the earlier report is on screen while the next run is under way
+              await page.finishRun(input.noProfile);
+              seen.noProfile = pair();
+              return seen;
+            }""",
+            response=run_response(), noProfile=run_response(debug=False),
+        )  # fmt: skip
+        self.assertEqual(got["before"], {"shown": False, "back": False, "next": False, "off": False, "same": True})
+        self.assertEqual(got["during"], {"shown": False, "back": True, "next": False, "off": True, "same": True})
+        self.assertEqual(got["fresh"], {"shown": True, "back": False, "next": True, "off": False, "same": True})
+        self.assertEqual((got["next"], got["back"]), ("step-5", "step-3"))
+        self.assertEqual(got["stale"], {"shown": True, "back": False, "next": False, "off": False, "same": True, "notice": True, "pressed": "step-4"})
+        self.assertEqual(got["duringSecond"], {"shown": True, "back": True, "next": False, "off": True, "same": True})
+        self.assertEqual(got["noProfile"], {"shown": True, "back": False, "next": False, "off": False, "same": True})
+        # Under the summary card and above the rest of the report; the report itself is as it was.
+        report = between_ids("view-report", "step-5")
+        self.assertRegex(
+            report,
+            r'(?s)<div id="status" class="status">.*?</div>\s*</div>\s*'
+            r'<div class="step-nav">\s*<button type="button" class="btn" id="back-4-top">Back</button>\s*'
+            r'<button type="button" class="btn btn--primary" id="next-4-top" hidden>Continue</button>\s*</div>\s*'
+            r'<section aria-labelledby="usage-title"',
+        )
+
     def test_an_opened_profile_is_outside_the_steps_and_closing_it_returns_to_them(self):
         got = run_page(
             """async (page, input) => {
