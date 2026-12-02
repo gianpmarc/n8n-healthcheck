@@ -211,15 +211,17 @@ const page = {
     return boxes;
   },
   toggle(box) { box.checked = !box.checked; dispatch(box, "change"); },
-  /** The sections of step 5 that open and close, in page order: { id: { open, name, count } }; the last two are the texts of the summary. */
+  /** The six sections of step 5 that open and close, in page order: { id: { open, count, name } }; count and name are the texts of the summary. */
   sections() {
     const read = {};
-    for (const id of ["questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]) {
+    // The first two are part of index.html, which this document does not parse: their count is the element the page fills.
+    for (const [id, count] of [["coverage-fold", "coverage-count"], ["questions-block", "questions-count"]]) {
+      read[id] = { open: document.getElementById(id).open, count: document.getElementById(count).textContent };
+    }
+    for (const id of ["fold-always", "fold-facts", "fold-settings", "fold-check"]) {
       const node = document.getElementById(id);
       const text = (name) => { const found = walk(node).find((child) => child.className === name); return found ? found.textContent : null; };
-      // The questions are part of index.html, which this document does not parse: their count is the element the page fills.
-      read[id] = id === "questions-block" ? { open: node.open, count: document.getElementById("questions-count").textContent }
-        : { open: node.open, name: text("fold__name"), count: text("fold__count") };
+      read[id] = { open: node.open, name: text("fold__name"), count: text("fold__count") };
     }
     return read;
   },

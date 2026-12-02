@@ -1760,6 +1760,7 @@
     $("coverage-decided").textContent = decided === total ? `This run decided all ${plural(total, "check")}.` : `This run decided ${decided} of ${plural(total, "check")}.`;
     // What the others need is a section of its own, closed on arrival; its summary counts them.
     $("coverage-rest").textContent = decided === total ? "No source would add a check." : "";
+    $("coverage-rest").hidden = decided !== total; // no empty element after the sentence
     $("coverage-count").textContent = `${plural(total - decided, "check")} not decided`;
     const lines = [];
     const sources = ["url", "env", "postgres", "redis", "kubernetes", "debug_info"];
