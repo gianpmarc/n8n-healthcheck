@@ -428,9 +428,10 @@
       else button.removeAttribute("aria-current");
     }
     const moving = running || checking;
-    for (const id of ["back-2", "back-3", "next-3", "back-4", "next-4", "back-5", "next-5", "back-6"]) $(id).disabled = moving;
+    for (const id of ["back-2", "back-3", "next-3", "back-4", "next-4", "back-4-top", "next-4-top", "back-5", "next-5", "back-6"]) $(id).disabled = moving;
     const current = reportCurrent();
-    $("next-4").hidden = !(report && report.profile && current);
+    // Step 4 has its two buttons twice, under the summary card and under the report: one rule for both.
+    for (const id of ["next-4", "next-4-top"]) $(id).hidden = !(report && report.profile && current);
     // An earlier run's report stays readable, marked as what it is.
     $("report-stale").hidden = report === null || current;
     $("debug-button-label").textContent = checking ? "Checking the text…" : debugChecked() ? "Continue" : "Check the text";
@@ -2158,7 +2159,7 @@
     continueFromSources();
   });
   for (let n = 1; n <= STEP_COUNT; n += 1) $(`go-${n}`).addEventListener("click", () => go(n));
-  for (const [id, target] of [["next-1", 2], ["back-2", 1], ["back-3", 2], ["back-4", 3], ["next-4", 5], ["back-5", 4], ["back-6", 5], ["coverage-back", 3]]) {
+  for (const [id, target] of [["next-1", 2], ["back-2", 1], ["back-3", 2], ["back-4", 3], ["next-4", 5], ["back-4-top", 3], ["next-4-top", 5], ["back-5", 4], ["back-6", 5], ["coverage-back", 3]]) {
     $(id).addEventListener("click", () => go(target));
   }
   // A text that was edited is no longer the one the server read: steps 3 to 6 close until it is checked again.
