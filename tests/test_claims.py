@@ -322,6 +322,26 @@ class DocumentTest(unittest.TestCase):
         for flag in ("--token", "--kubeconfig", "--user", "--server", "--as"):
             self.assertNotIn(flag, kubernetes)
 
+    def test_the_first_step_says_where_it_connects_in_two_lines_and_keeps_the_detail_on_the_page(self):
+        # 0.7.1. The second assurance is short; the rest of what 0.7.0 said there is in a closed section under the list.
+        second = re.search(r"<li><strong>It runs here and contacts only what you point it at\.</strong>(.*?)</li>", STEP_ONE, re.S).group(1)
+        self.assertEqual(
+            second,
+            " It contacts the n8n URL, the database, Redis, and the cluster of the kubectl context you choose. The report and the file are sent nowhere.",
+        )
+        section = re.search(r'</ul>\s*<details class="fold">\s*<summary>(.*?)</summary>(.*?)</details>', STEP_ONE, re.S)
+        self.assertIsNotNone(section, "a section closed on arrival, directly under the three assurances")
+        self.assertEqual(re.sub(r"<[^>]+>", "", section.group(1)).strip(), "How it connects, in detail")
+        # Word for word what the second assurance of 0.7.0 held besides the two sentences above, tags included.
+        self.assertEqual(
+            re.sub(r"\s*<(?:/?div|/?p)[^>]*>\s*", "", section.group(2)),
+            "The check runs on the machine where n8n-healthcheck was started. "
+            "A redirect the n8n URL answers with is followed, and those requests use the proxy settings of this machine if it has any; "
+            "the API key, when you give one, goes to that URL only, never to another host or through a proxy. "
+            "What the tool does not control: <code>psql</code> and <code>kubectl</code> connect and sign in as their own configuration says "
+            "(a credential helper may contact your provider's sign-in service), and names are looked up by this machine's resolver.",
+        )
+
     def test_what_the_file_never_contains_is_the_same_list_everywhere(self):
         for name, text in (("the first step", re.sub(r"<[^>]+>", "", STEP_ONE)), ("the document", DOCUMENT), ("the README", README)):
             with self.subTest(text=name):

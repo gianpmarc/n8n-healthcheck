@@ -29,6 +29,7 @@ class Element {
     this.hidden = false;
     this.disabled = false;
     this.checked = false;
+    this.open = false; // a <details>
     this.value = "";
     this.className = "";
     this.style = { setProperty() {} };
@@ -43,7 +44,7 @@ class Element {
   setAttribute(name, value) {
     this.attributes[name] = String(value);
     if (name === "id") byId.set(String(value), this);
-    if (name === "hidden" || name === "disabled" || name === "checked") this[name] = true;
+    if (name === "hidden" || name === "disabled" || name === "checked" || name === "open") this[name] = true;
     if (name === "value" || name === "type") this[name] = String(value);
   }
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
@@ -210,6 +211,20 @@ const page = {
     return boxes;
   },
   toggle(box) { box.checked = !box.checked; dispatch(box, "change"); },
+  /** The six sections of step 5 that open and close, in page order: { id: { open, count, name } }; count and name are the texts of the summary. */
+  sections() {
+    const read = {};
+    // The first two are part of index.html, which this document does not parse: their count is the element the page fills.
+    for (const [id, count] of [["coverage-fold", "coverage-count"], ["questions-block", "questions-count"]]) {
+      read[id] = { open: document.getElementById(id).open, count: document.getElementById(count).textContent };
+    }
+    for (const id of ["fold-always", "fold-facts", "fold-settings", "fold-check"]) {
+      const node = document.getElementById(id);
+      const text = (name) => { const found = walk(node).find((child) => child.className === name); return found ? found.textContent : null; };
+      read[id] = { open: node.open, name: text("fold__name"), count: text("fold__count") };
+    }
+    return read;
+  },
   /** The controls of "A few questions": { fact id: { value: input } }; "" is the "No answer" radio button. */
   questions() {
     const groups = {};
