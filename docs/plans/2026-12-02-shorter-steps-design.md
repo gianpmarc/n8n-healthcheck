@@ -147,6 +147,18 @@ The questions keep today's two cases: when the server sends no question the sect
 not shown; when the tool measured every one of them the section is shown, its summary
 says that there is nothing to ask, and it holds today's line saying so.
 
+**Amendment of 2026-12-02, approved by the owner the same day.** The builder measured
+step 5 on arrival at 1280 px at 1,680 px, over the 1,600 px of "Done means": the blocks
+this section keeps always visible take about 1,326 px before the first "Back" and
+"Continue" and the five sections. The owner chose to close one more part. In "How much
+this run decided" the sentence "This run decided N of 24 checks." stays always visible,
+and so does the line that says how many checks the operator withheld, which is about the
+file. The list of what the other checks need, the note that its numbers do not add up
+and the button "Back to step 3 to add a source" go into a sixth collapsible section,
+"What the others need", closed on arrival like the others, whose summary says how many
+checks were not decided. When every check is decided the section is not shown. The line
+above that says "How much this run decided" stays "as today" is replaced by this.
+
 ### Step 4. Run and report
 
 When a report is on screen and the step can be left, "Back" and "Continue" appear under
