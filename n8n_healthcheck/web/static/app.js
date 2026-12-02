@@ -428,7 +428,7 @@
       else button.removeAttribute("aria-current");
     }
     const moving = running || checking;
-    for (const id of ["back-2", "back-3", "next-3", "back-4", "next-4", "back-4-top", "next-4-top", "back-5", "next-5", "back-6"]) $(id).disabled = moving;
+    for (const id of ["back-2", "back-3", "next-3", "back-4", "next-4", "back-4-top", "next-4-top", "back-5", "next-5", "back-5-top", "next-5-top", "back-6"]) $(id).disabled = moving;
     const current = reportCurrent();
     // Step 4 has its two buttons twice, under the summary card and under the report: one rule for both.
     for (const id of ["next-4", "next-4-top"]) $(id).hidden = !(report && report.profile && current);
@@ -446,6 +446,7 @@
     $("flow").hidden = false;
     $("view-profile").hidden = true;
     if (n === 4) renderRunSources();
+    if (n === 5 && arriving) closeSections();
     if (n === 6) renderDownload();
     renderStepper();
     if (record) window.history.pushState({ step: n }, "");
@@ -1531,7 +1532,15 @@
     // An id or a variable name may break after a dot or an underscore, not in the middle of a word.
     // (No lookbehind: where it is not supported it stops the whole script from loading.)
     const breakable = (text) => text.match(/[^._]*[._]?/g).filter(Boolean).flatMap((piece, index) => (index ? [el("wbr"), piece] : [piece]));
-    const part = (title, ...children) => el("section", { class: edit ? "ppart" : "block" }, el(edit ? "h4" : "h3", null, title), ...children);
+    // In the share step a part is a section that opens and closes, with a count in its summary that holds
+    // fixed words and numbers only; in an opened profile it is a block of the page.
+    const part = (id, title, count, ...children) => (edit
+      ? el("details", { class: "fold", id: `fold-${id}` },
+        el("summary", null,
+          el("span", { class: "chevron", "aria-hidden": "true" }),
+          el("span", { class: "fold__head" }, el("h4", { class: "fold__name" }, title), " ", el("span", { class: "fold__count" }, count))),
+        el("div", { class: "fold__body" }, ...children))
+      : el("section", { class: "block" }, el("h3", null, title), ...children));
     const tick = (id, key, name) => el("label", { class: "check" },
       el("input", { type: "checkbox", id, "data-withhold": key, checked: withheld.has(key) }),
       el("span", { class: "sr-only" }, `Withhold ${name}`));
@@ -1603,8 +1612,12 @@
         restedNote(settingKey(setting))),
       edit ? el("td", { class: "ptable__withhold" }, tick(`w-setting-${index}`, settingKey(setting), `the setting ${setting.name} of ${setting.scope}`)) : null));
 
+    const settingsWithheld = profile.settings.filter((setting) => setting.state === "withheld").length;
+    const sourcesRead = Object.values(profile.sources).filter((state) => state === "collected").length;
+
     const check = profile.check;
     const outcome = [];
+    let checksCount = "The whole outcome is withheld";
     if (edit) {
       outcome.push(el("label", { class: "check check--row" },
         el("input", { type: "checkbox", id: "w-check", "data-withhold": "check", checked: withheld.has("check") }),
@@ -1629,6 +1642,8 @@
         : el("p", { class: "block__note" }, "No findings."));
       if (edit && check.findings.length) outcome.push(el("p", { class: "block__note" }, "Only the rule, severity, area and title of a finding are written, never its evidence."));
       const entries = checkEntries(profile);
+      checksCount = entries === null ? plural(check.findings.length, "finding")
+        : `${plural(entries.length, "check")}, ${entries.filter((entry) => entry.outcome === "withheld").length} withheld`;
       if (entries !== null) {
         // Every entry of check.checks with every text it holds.
         const line = (name, text) => el("p", { class: "pdetail" }, el("span", { class: "pcheck__name" }, `${name}: `), text);
@@ -1661,16 +1676,16 @@
     }
 
     return [
-      part(edit ? "Always in the file" : "Run details",
+      part("always", edit ? "Always in the file" : "Run details", `${sourcesRead} of ${plural(Object.keys(profile.sources).length, "source")} read`,
         edit ? el("p", { class: "block__note" }, lead("When the profile was taken, by which version, and which sources were read."), " These cannot be withheld.") : null,
         details, sources),
-      part(`Facts (${profile.facts.length})`,
+      part("facts", edit ? "Facts" : `Facts (${profile.facts.length})`, `${profile.facts.length - factsWithheld} written, ${factsWithheld} withheld`,
         measured === 0 ? el("p", { class: "block__note" }, ...(factsWithheld === profile.facts.length && factsWithheld
           ? ["Every fact is withheld: the file says nothing about the environment itself."]
           : [lead("No fact is measured: every one is unknown or withheld."), " Unknown means the tool could not tell for certain, not that something is wrong."])) : null,
         bulk("facts", profile.facts),
         table("Fact", facts)),
-      part(`Settings (${profile.settings.length})`,
+      part("settings", edit ? "Settings" : `Settings (${profile.settings.length})`, `${profile.settings.length - settingsWithheld} written, ${settingsWithheld} withheld`,
         profile.settings.length
           ? el("p", { class: "block__note" }, lead("The n8n variables that are set, by where they were read."), " “Set” means the variable has a value that is not written.")
           : el("p", { class: "block__note" }, "No n8n setting is listed."),
@@ -1679,7 +1694,7 @@
         profile.settings_not_listed
           ? el("p", { class: "block__note" }, `Other distinct variables that were set and are not listed, not even by name: ${numberText(profile.settings_not_listed)}.`)
           : null),
-      part("Check outcome", ...outcome),
+      part("check", "Check outcome", checksCount, ...outcome),
     ];
   }
 
@@ -1806,10 +1821,31 @@
     if (allOf.facts) for (const id of arrived) if (profile.facts.some((fact) => fact.id === id)) withheld.add(id);
   }
 
+  /**
+   * On arrival at step 5 every section is closed, except one that holds an entry named in
+   * "New in this run and not withheld": what the operator has not reviewed is not behind a closed section.
+   */
+  function closeSections() {
+    const profile = report.profile;
+    const loose = arrived.filter((id) => !withheld.has(id));
+    const holds = {
+      "fold-facts": profile.facts.map((fact) => fact.id),
+      "fold-settings": profile.settings.map(settingKey),
+      "fold-check": (checkEntries(profile) || []).map(checkKey),
+    };
+    for (const id of ["questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]) {
+      $(id).open = has(holds, id) && holds[id].some((entry) => loose.includes(entry));
+    }
+  }
+
   function renderShare() {
     const profile = currentProfile();
     const focused = document.activeElement && $("share-body").contains(document.activeElement) ? document.activeElement.id : "";
-    $("share-body").replaceChildren(...profileSections(profile, true));
+    // The sections are rebuilt with their rows: one that is open stays open.
+    const open = new Set([...$("share-body").children].filter((section) => section.open).map((section) => section.id));
+    const sections = profileSections(profile, true);
+    for (const section of sections) section.open = open.has(section.id);
+    $("share-body").replaceChildren(...sections);
     // The rows were rebuilt: put the focus back on the control that was used.
     if (focused && $(focused)) $(focused).focus({ preventScroll: true });
     const facts = profile.facts.filter((fact) => fact.provenance === "withheld").length;
@@ -1818,6 +1854,7 @@
     // An answer kept from a run before counts only while its question is still asked.
     const given = [...asked.keys()].filter((id) => answers.has(id)).length;
     const answered = asked.size ? `Answered: ${given} of ${plural(asked.size, "question")}. ` : "";
+    $("questions-count").textContent = asked.size ? `${given} of ${asked.size} answered` : "Nothing to ask";
     const checks = checkEntries(profile);
     const checksWithheld = checks ? checks.filter((entry) => entry.outcome === "withheld").length : 0;
     // The numbers on top are the run's. What is withheld of the checks here is said next to them.
@@ -2159,7 +2196,7 @@
     continueFromSources();
   });
   for (let n = 1; n <= STEP_COUNT; n += 1) $(`go-${n}`).addEventListener("click", () => go(n));
-  for (const [id, target] of [["next-1", 2], ["back-2", 1], ["back-3", 2], ["back-4", 3], ["next-4", 5], ["back-4-top", 3], ["next-4-top", 5], ["back-5", 4], ["back-6", 5], ["coverage-back", 3]]) {
+  for (const [id, target] of [["next-1", 2], ["back-2", 1], ["back-3", 2], ["back-4", 3], ["next-4", 5], ["back-4-top", 3], ["next-4-top", 5], ["back-5", 4], ["back-5-top", 4], ["back-6", 5], ["coverage-back", 3]]) {
     $(id).addEventListener("click", () => go(target));
   }
   // A text that was edited is no longer the one the server read: steps 3 to 6 close until it is checked again.
