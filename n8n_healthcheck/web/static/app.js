@@ -1758,7 +1758,9 @@
     const total = whole(coverage.total);
     const decided = whole(coverage.decided);
     $("coverage-decided").textContent = decided === total ? `This run decided all ${plural(total, "check")}.` : `This run decided ${decided} of ${plural(total, "check")}.`;
-    $("coverage-rest").textContent = decided === total ? "No source would add a check." : "What the others need:";
+    // What the others need is a section of its own, closed on arrival; its summary counts them.
+    $("coverage-rest").textContent = decided === total ? "No source would add a check." : "";
+    $("coverage-count").textContent = `${plural(total - decided, "check")} not decided`;
     const lines = [];
     const sources = ["url", "env", "postgres", "redis", "kubernetes", "debug_info"];
     for (const source of sources) {
@@ -1773,6 +1775,7 @@
     if (whole(coverage.unstated)) lines.push(`${plural(whole(coverage.unstated), "check")} could not be decided: a source that was read does not state the setting, or holds a value that could not be read.`);
     if (whole(coverage.disagree)) lines.push(`${plural(whole(coverage.disagree), "check")}: two sources of this run disagree on what the check reads.`);
     if (whole(coverage.errors)) lines.push(`${plural(whole(coverage.errors), "check")} failed to run, which is a bug in n8n-healthcheck.`);
+    $("coverage-fold").hidden = lines.length === 0; // every check decided: no empty section
     $("coverage-list").hidden = lines.length === 0;
     $("coverage-list").replaceChildren(...lines.map((line) => el("li", null, line)));
     $("coverage-note").hidden = bySource === 0;
@@ -1833,7 +1836,7 @@
       "fold-settings": profile.settings.map(settingKey),
       "fold-check": (checkEntries(profile) || []).map(checkKey),
     };
-    for (const id of ["questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]) {
+    for (const id of ["coverage-fold", "questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]) {
       $(id).open = has(holds, id) && holds[id].some((entry) => loose.includes(entry));
     }
   }

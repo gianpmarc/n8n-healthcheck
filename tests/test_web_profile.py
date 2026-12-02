@@ -1129,7 +1129,13 @@ class PageBehaviourTest(unittest.TestCase):
           page.go(5);
           const lines = page.walk(page.$("coverage-list")).filter((node) => node.tagName === "li").map((node) => node.textContent);
           const seen = { view: page.view(), block: page.visible("coverage-block"), decided: page.$("coverage-decided").textContent, rest: page.$("coverage-rest").textContent,
-                         list: page.visible("coverage-list"), lines, note: page.visible("coverage-note"), action: page.visible("coverage-action") };
+                         list: page.visible("coverage-list"), lines, note: page.visible("coverage-note"), action: page.visible("coverage-action"),
+                         fold: [page.visible("coverage-fold"), page.$("coverage-fold").open, page.$("coverage-count").textContent] };
+          // Opened by the operator, it is closed again on the next arrival at the step, like the other sections.
+          page.$("coverage-fold").open = true;
+          page.go(4);
+          page.go(5);
+          seen.again = page.$("coverage-fold").open;
           page.$("coverage-back").click();
           return { ...seen, back: page.view() };
         }"""
@@ -1142,19 +1148,32 @@ class PageBehaviourTest(unittest.TestCase):
         expected.append(f"{plural(coverage['failed']['redis'])} need{'s' if coverage['failed']['redis'] == 1 else ''} Redis, which was asked for and could not be read.")
         expected.append(f"{plural(coverage['unstated'])} could not be decided: a source that was read does not state the setting, or holds a value that could not be read.")
         self.assertEqual(coverage["waiting"]["redis"], 0)
-        self.assertEqual(got, {"view": "step-5", "block": True, "decided": f"This run decided {coverage['decided']} of 24 checks.", "rest": "What the others need:",
-                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3"})  # fmt: skip
+        # Since 0.7.1 (the owner's decision of 2026-12-02) the sentence stays on screen and the list is in a section,
+        # closed on arrival, whose summary says how many checks it is about. "What the others need" is its name.
+        self.assertEqual(got, {"view": "step-5", "block": True, "decided": f"This run decided {coverage['decided']} of 24 checks.", "rest": "",
+                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3",
+                               "fold": [True, False, f"{24 - coverage['decided']} checks not decided"], "again": False})  # fmt: skip
+        block = between_ids("coverage-block", "share-block")
+        order = ['id="coverage-decided"', 'id="coverage-rest"', 'id="coverage-withheld"', '<details class="fold" id="coverage-fold" hidden>',
+                 '<h4 class="fold__name">What the others need</h4> <span class="fold__count" id="coverage-count"></span>',
+                 'id="coverage-list"', 'id="coverage-note"', 'id="coverage-back"', "</details>"]  # fmt: skip
+        places = [block.index(piece) for piece in order]
+        self.assertEqual(places, sorted(places))
         # The labels are the ones the profile's own review uses for a source.
         self.assertEqual(js_constant("NEED_LABELS"), profile.NEED_LABELS)
         # Every check decided: no list, and no way back is offered because none is needed.
         everything = {**coverage, "decided": 24, "waiting": dict.fromkeys(coverage["waiting"], 0), "failed": dict.fromkeys(coverage["failed"], 0), "unstated": 0}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": everything}, allow_nan=False))
         self.assertEqual((got["decided"], got["rest"], got["list"], got["note"], got["action"]), ("This run decided all 24 checks.", "No source would add a check.", False, False, False))
+        self.assertEqual(got["fold"][0], False)  # and no empty section
         # The other reasons a rule can give, each in its own line.
         odd = {**everything, "decided": 21, "disagree": 2, "errors": 1}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": odd}, allow_nan=False))
         self.assertEqual(got["lines"], ["2 checks: two sources of this run disagree on what the check reads.", "1 check failed to run, which is a bug in n8n-healthcheck."])
         self.assertEqual((got["note"], got["action"]), (False, False))
+        self.assertEqual(got["fold"], [True, False, "3 checks not decided"])
+        one = {**everything, "decided": 23, "errors": 1}
+        self.assertEqual(run_page(scenario, response=json.dumps({**sent, "coverage": one}, allow_nan=False))["fold"][2], "1 check not decided")
         # An answer without the numbers (an older server): the block is not shown, the review works.
         got = run_page(scenario, response=json.dumps({key: value for key, value in sent.items() if key != "coverage"}, allow_nan=False))
         self.assertEqual((got["view"], got["block"]), ("step-5", False))
@@ -2018,10 +2037,11 @@ class PageBehaviourTest(unittest.TestCase):
         ]  # fmt: skip
         places = [step.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))
-        # Nothing of the list above is inside a section: the only static one starts after it and ends before the rendered ones.
-        self.assertEqual(step.count("<details"), 1)
-        self.assertLess(step.index("</details>"), step.index('id="share-body"'))
-        self.assertNotIn(" open", re.search(r"<details[^>]*>", step).group(0))
+        # Nothing of the list above is inside a section: of the two static ones, the first is inside "How much this run
+        # decided" and ends before "What goes in the file"; the second starts after the list and ends before the rendered ones.
+        self.assertEqual(re.findall(r"<details[^>]*>", step), ['<details class="fold" id="coverage-fold" hidden>', '<details class="fold" id="questions-block" hidden>'])
+        self.assertLess(step.index("</details>"), step.index('id="share-block"'))
+        self.assertLess(step.rindex("</details>"), step.index('id="share-body"'))
         self.assertIn('<summary><span class="chevron" aria-hidden="true"></span><span class="fold__head"><h4 class="fold__name" id="questions-title">A few questions</h4> <span class="fold__count" id="questions-count"></span></span></summary>', step)
         # Both "Continue" submit the one form, so both pass the check of the reference; both "Back" go to step 4.
         self.assertIn('<button type="submit" class="btn btn--primary" id="next-5-top">Continue</button>', step)

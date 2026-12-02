@@ -375,10 +375,15 @@
       <section aria-labelledby="coverage-title" class="block" id="coverage-block" hidden>
         <h3 id="coverage-title">How much this run decided</h3>
         <p class="block__note"><strong class="lead-in" id="coverage-decided"></strong> <span id="coverage-rest"></span></p>
-        <ul class="messages" id="coverage-list" hidden></ul>
-        <p class="block__note" id="coverage-note" hidden>A check that can be decided with more than one source is counted under each of them, so these numbers do not add up.</p>
         <p class="block__note" id="coverage-withheld" role="status" hidden></p>
-        <p class="block__note" id="coverage-action" hidden><button type="button" class="btn btn--small" id="coverage-back">Back to step 3 to add a source</button></p>
+        <details class="fold" id="coverage-fold" hidden>
+          <summary><span class="chevron" aria-hidden="true"></span><span class="fold__head"><h4 class="fold__name">What the others need</h4> <span class="fold__count" id="coverage-count"></span></span></summary>
+          <div class="fold__body">
+            <ul class="messages" id="coverage-list" hidden></ul>
+            <p class="block__note" id="coverage-note" hidden>A check that can be decided with more than one source is counted under each of them, so these numbers do not add up.</p>
+            <p class="block__note" id="coverage-action" hidden><button type="button" class="btn btn--small" id="coverage-back">Back to step 3 to add a source</button></p>
+          </div>
+        </details>
       </section>
 
       <section aria-labelledby="share-title" class="block" id="share-block">
