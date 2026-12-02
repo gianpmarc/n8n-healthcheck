@@ -911,7 +911,8 @@ def test_response():
 def full_response():
     """A run whose profile has settings and the 24 checks at once: the profile of run_response() with the check outcome of test_response()."""
     answer = json.loads(run_response())
-    answer["profile"]["check"] = json.loads(test_response())["profile"]["check"]
+    checks = json.loads(test_response())
+    answer["profile"]["check"], answer["coverage"] = checks["profile"]["check"], checks["coverage"]
     profile.validate(answer["profile"])
     return json.dumps(answer)
 
@@ -1130,12 +1131,13 @@ class PageBehaviourTest(unittest.TestCase):
           const lines = page.walk(page.$("coverage-list")).filter((node) => node.tagName === "li").map((node) => node.textContent);
           const seen = { view: page.view(), block: page.visible("coverage-block"), decided: page.$("coverage-decided").textContent, rest: page.$("coverage-rest").textContent,
                          list: page.visible("coverage-list"), lines, note: page.visible("coverage-note"), action: page.visible("coverage-action"),
-                         fold: [page.visible("coverage-fold"), page.$("coverage-fold").open, page.$("coverage-count").textContent] };
+                         restShown: page.visible("coverage-rest"),
+                         fold: [page.visible("coverage-fold"), page.sections()["coverage-fold"].open, page.sections()["coverage-fold"].count] };
           // Opened by the operator, it is closed again on the next arrival at the step, like the other sections.
           page.$("coverage-fold").open = true;
           page.go(4);
           page.go(5);
-          seen.again = page.$("coverage-fold").open;
+          seen.again = page.sections()["coverage-fold"].open;
           page.$("coverage-back").click();
           return { ...seen, back: page.view() };
         }"""
@@ -1151,7 +1153,7 @@ class PageBehaviourTest(unittest.TestCase):
         # Since 0.7.1 (the owner's decision of 2026-12-02) the sentence stays on screen and the list is in a section,
         # closed on arrival, whose summary says how many checks it is about. "What the others need" is its name.
         self.assertEqual(got, {"view": "step-5", "block": True, "decided": f"This run decided {coverage['decided']} of 24 checks.", "rest": "",
-                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3",
+                               "list": True, "lines": expected, "note": True, "action": True, "back": "step-3", "restShown": False,
                                "fold": [True, False, f"{24 - coverage['decided']} checks not decided"], "again": False})  # fmt: skip
         block = between_ids("coverage-block", "share-block")
         order = ['id="coverage-decided"', 'id="coverage-rest"', 'id="coverage-withheld"', '<details class="fold" id="coverage-fold" hidden>',
@@ -1165,7 +1167,7 @@ class PageBehaviourTest(unittest.TestCase):
         everything = {**coverage, "decided": 24, "waiting": dict.fromkeys(coverage["waiting"], 0), "failed": dict.fromkeys(coverage["failed"], 0), "unstated": 0}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": everything}, allow_nan=False))
         self.assertEqual((got["decided"], got["rest"], got["list"], got["note"], got["action"]), ("This run decided all 24 checks.", "No source would add a check.", False, False, False))
-        self.assertEqual(got["fold"][0], False)  # and no empty section
+        self.assertEqual((got["fold"][0], got["restShown"]), (False, True))  # no empty section, and the sentence in its place
         # The other reasons a rule can give, each in its own line.
         odd = {**everything, "decided": 21, "disagree": 2, "errors": 1}
         got = run_page(scenario, response=json.dumps({**sent, "coverage": odd}, allow_nan=False))
@@ -1947,7 +1949,9 @@ class PageBehaviourTest(unittest.TestCase):
               page.toggle(page.boxes()["check"]);
               page.choose(page.questions()["hosting.model"][""]);  // back to "No answer"
               seen.back = page.sections();
-              // Leaving the step and arriving again closes what was opened; the counts are still the operator's.
+              // Leaving the step and arriving again closes what was opened, all six of them; the counts are still the operator's.
+              for (const id of Object.keys(page.sections())) page.$(id).open = true;
+              seen.allOpen = page.sections();
               page.go(4);
               page.go(5);
               seen.again = page.sections();
@@ -1959,7 +1963,14 @@ class PageBehaviourTest(unittest.TestCase):
         ids = ["questions-block", "fold-always", "fold-facts", "fold-settings", "fold-check"]
         state = lambda sections: [(sections[i]["open"], sections[i]["count"]) for i in ids]  # noqa: E731
         self.assertEqual(got["view"], "step-5")
-        self.assertEqual(list(got["arrival"]), ids)
+        # The sixth, "What the others need", is the first on the page; nothing done in this test changes its count.
+        self.assertEqual(list(got["arrival"]), ["coverage-fold", *ids])
+        undecided = 24 - json.loads(response)["coverage"]["decided"]
+        self.assertGreater(undecided, 1)
+        for moment in ("arrival", "oneFact", "allSettings", "several", "back", "again"):
+            self.assertEqual(got[moment]["coverage-fold"], {"open": False, "count": f"{undecided} checks not decided"}, moment)
+        self.assertEqual([section["open"] for section in got["allOpen"].values()], [True] * 6)
+        self.assertEqual([section["open"] for section in got["again"].values()], [False] * 6)
         self.assertEqual([got["arrival"][i].get("name") for i in ids[1:]], ["Always in the file", "Facts", "Settings", "Check outcome"])
         sources = f"{read} of {len(sent['sources'])} sources read"
         self.assertEqual(
