@@ -1565,7 +1565,7 @@ class CliProfileTest(unittest.TestCase):
             self.assertIn(flag, out)
         # Withholding a fact leaves the setting and the finding that say the same.
         self.assertIn("does not remove the setting", " ".join(out.split()))
-        with open(os.path.join(os.path.dirname(DOCS), "..", "README.md"), encoding="utf-8") as fh:
+        with open(os.path.join(os.path.dirname(DOCS), "usage.md"), encoding="utf-8") as fh:
             self.assertIn("does not remove the setting", " ".join(fh.read().split()))
 
 
