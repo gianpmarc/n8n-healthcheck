@@ -287,7 +287,7 @@ class DocumentTest(unittest.TestCase):
     NEVER = ("secret", "host name", "URL", "IP address", "file path", "e-mail address", "Deployment", "namespace", "registry name")
 
     def test_the_readme_and_the_first_step_link_to_the_document(self):
-        self.assertIn("(docs/what-it-does.md)", README.split("## Why")[0])  # from the top of the README
+        self.assertIn("(docs/what-it-does.md)", README.split("## Quick start")[0])  # from the top of the README, before the quick start
         self.assertIn('href="https://github.com/gianpmarc/n8n-healthcheck/blob/main/docs/what-it-does.md" target="_blank" rel="noopener noreferrer"', STEP_ONE)
         # The only address outside this server in the whole page, and it is a link the operator follows, not a request.
         outside = set(re.findall(r'(?:href|src|action)="(https?://[^"]+)"', INDEX_HTML))
