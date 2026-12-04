@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "n8n_healthcheck"
 DOCUMENT = (ROOT / "docs" / "what-it-does.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+USAGE = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
 INDEX_HTML = (web.STATIC_DIR / "index.html").read_text(encoding="utf-8")
 STEP_ONE = INDEX_HTML[INDEX_HTML.index('id="step-1"') : INDEX_HTML.index('id="step-2"')]
 TESTS = Path(__file__).resolve().parent
@@ -287,6 +288,7 @@ class DocumentTest(unittest.TestCase):
     NEVER = ("secret", "host name", "URL", "IP address", "file path", "e-mail address", "Deployment", "namespace", "registry name")
 
     def test_the_readme_and_the_first_step_link_to_the_document(self):
+        self.assertIn("\n## Quick start\n", README)  # without the heading the split below would return the whole README
         self.assertIn("(docs/what-it-does.md)", README.split("## Quick start")[0])  # from the top of the README, before the quick start
         self.assertIn('href="https://github.com/gianpmarc/n8n-healthcheck/blob/main/docs/what-it-does.md" target="_blank" rel="noopener noreferrer"', STEP_ONE)
         # The only address outside this server in the whole page, and it is a link the operator follows, not a request.
@@ -305,6 +307,31 @@ class DocumentTest(unittest.TestCase):
         ):
             self.assertIn(sentence, text)
         self.assertEqual(profile.ALWAYS_SHARED, "n8n.version")
+
+    def test_the_readme_makes_the_statements_of_the_first_step_with_their_qualification(self):
+        # Review of fd05fc2, findings M1 and L1. The README's statements are the first step's, word for word,
+        # and "contacts only what you point it at" comes with what the first step says under it.
+        step = " ".join(re.sub(r"<[^>]+>", "", STEP_ONE).split())
+        readme = README.split("## Quick start")[0].replace("**", "").replace("`", "")
+        for sentence in (
+            "It only reads. Nothing is changed on your instance, your database or your cluster.",
+            "It contacts the n8n URL, the database, Redis, and the cluster of the kubectl context you choose.",
+            "The report and the file are sent nowhere.",
+            "You can leave out any entry of it except the n8n version, which is always part of the file.",
+            "A redirect the n8n URL answers with is followed, and those requests use the proxy settings of this machine if it has any",
+            "psql and kubectl connect and sign in as their own configuration says "
+            "(a credential helper may contact your provider's sign-in service), and names are looked up by this machine's resolver.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, step)
+                self.assertIn(sentence, readme)
+        self.assertIn("which you review and send yourself.", readme)
+        self.assertIn("which you review and send yourself.", step)
+        # The qualification is in the same bullet as the statement it qualifies, with the pointer to the document.
+        bullet = next(line for line in README.splitlines() if "contacts only what you point it at" in line)
+        self.assertIn("A redirect the n8n URL answers with is followed", bullet)
+        self.assertIn("connect and sign in as their own configuration says", bullet)
+        self.assertIn("(docs/what-it-does.md)", bullet)
 
     def test_the_first_step_says_what_the_tool_does_not_control_as_the_document_does(self):
         # Review of 3148e1f, finding 5. Not a claim about the tool: what psql, kubectl and the resolver do is theirs.
@@ -343,13 +370,31 @@ class DocumentTest(unittest.TestCase):
         )
 
     def test_what_the_file_never_contains_is_the_same_list_everywhere(self):
-        for name, text in (("the first step", re.sub(r"<[^>]+>", "", STEP_ONE)), ("the document", DOCUMENT), ("the README", README)):
+        for name, text in (("the first step", re.sub(r"<[^>]+>", "", STEP_ONE)), ("the document", DOCUMENT), ("the README", README), ("the manual", USAGE)):
             with self.subTest(text=name):
                 for item in self.NEVER:
                     self.assertIn(item, text)
+        # Review of fd05fc2, findings M2 and L3. In the README and the manual the list is one sentence, held whole:
+        # "URL" alone is also in "the n8n URL", so the loop above does not hold it there.
+        for name, text in (("the README", README), ("the manual", USAGE)):
+            with self.subTest(text=name):
+                self.assertIn(
+                    "The profile never contains a secret, a host name, a URL, an IP address, a file path, an e-mail address, "
+                    "or a Deployment, namespace or registry name.",
+                    text,
+                )
         # With the one exception, stated wherever the list is.
         self.assertIn("One exception. The optional one-line reference you can type in step 5", re.sub(r"<[^>]+>", "", STEP_ONE))
         self.assertIn("reference", DOCUMENT.split("## What the profile never contains")[1].split("##")[0])
+        self.assertIn("It is written to the file as you type it, so do not put a secret in it.", " ".join(DOCUMENT.split()))
+        never = next(line for line in README.splitlines() if line.startswith("The profile never contains"))
+        self.assertIn(
+            "One exception: the optional one-line reference you can type, for example a ticket number, "
+            "is written to the file as you type it, so do not put a secret in it.",
+            never,
+        )
+        never = next(line for line in USAGE.splitlines() if line.startswith("The profile never contains"))
+        self.assertIn("The one text written as you type it is the optional reference.", never)
         # The exception is real: the reference is written as it is typed, whatever it holds.
         typed = "ticket 4711 at https://tickets.example.test/4711"
         self.assertEqual(profile.build_profile(n8n_healthcheck.models.Snapshot(), [], reference=typed)["run"]["reference"], typed)
