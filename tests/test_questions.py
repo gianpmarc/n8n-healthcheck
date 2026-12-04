@@ -638,7 +638,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         for flag in ("--answer", "--list-questions", "--show-questions"):
             self.assertIn(flag, out)
-        with open(os.path.join(os.path.dirname(base.DOCS), "..", "README.md"), encoding="utf-8") as fh:
+        with open(os.path.join(os.path.dirname(base.DOCS), "usage.md"), encoding="utf-8") as fh:
             readme = fh.read()
         for flag in ("--answer", "--list-questions", "--show-questions"):
             self.assertIn(flag, readme)
